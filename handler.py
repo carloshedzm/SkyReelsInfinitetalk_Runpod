@@ -416,13 +416,55 @@ def handler(job):
     output_video_path = None
     logger.info("출력 비디오 검색 중...")
 
-    for node_id in videos:
-        if videos[node_id]:
-            output_video_path = videos[node_id][0]
-            logger.info(f"노드 {node_id}에서 출력 비디오 발견: {output_video_path}")
+    # 진단용: 후보 파일을 모두 기록한다. "-audio.mp4"가 생성되지 않는 경우를
+    # 로그만 보고 판별할 수 있게 하기 위함.
+    for node_id, paths in videos.items():
+        logger.info(f"노드 {node_id} 후보 파일 {len(paths)}개: {paths}")
+
+    # 1순위: 오디오가 합쳐진 파일.
+    # VHS_VideoCombine은 audio 입력이 연결되어 있으면 ffmpeg로 "-audio.mp4"를
+    # 따로 만든다. 이 워크플로우에는 출력 노드가 둘(131=오디오 있음,
+    # 328=오디오 없음) 있어서, 먼저 발견되는 것을 쓰면 무음 영상이 나온다.
+    for node_id, paths in videos.items():
+        for path in paths:
+            if path and path.endswith("-audio.mp4"):
+                output_video_path = path
+                logger.info(
+                    f"✅ 오디오 포함 비디오 선택: 노드 {node_id} -> {output_video_path}"
+                )
+                break
+        if output_video_path:
             break
-        else:
-            logger.info(f"노드 {node_id}는 비어있음")
+
+    # 2순위: 파일명 규칙이 달라졌을 때를 대비해, 워크플로우에서 audio 입력이
+    # 연결된 출력 노드를 직접 찾는다. 이 워크플로우에서는 131번이 해당한다.
+    if not output_video_path:
+        nodos_con_audio = [
+            nid
+            for nid, nodo in prompt.items()
+            if isinstance(nodo, dict) and nodo.get("inputs", {}).get("audio")
+        ]
+        logger.info(f"audio 입력이 연결된 노드: {nodos_con_audio}")
+        for node_id in nodos_con_audio:
+            if videos.get(node_id):
+                output_video_path = videos[node_id][-1]
+                logger.info(
+                    f"✅ audio 연결 노드에서 선택: {node_id} -> {output_video_path}"
+                )
+                break
+
+    # 3순위(폴백): 위 두 방법이 모두 실패하면 기존 동작대로 첫 번째 비디오.
+    if not output_video_path:
+        logger.warning(
+            "⚠️ 오디오 포함 비디오를 특정하지 못했습니다. 폴백: 첫 번째 비디오 사용 (무음일 수 있음)"
+        )
+        for node_id in videos:
+            if videos[node_id]:
+                output_video_path = videos[node_id][0]
+                logger.info(f"노드 {node_id}에서 출력 비디오 발견: {output_video_path}")
+                break
+            else:
+                logger.info(f"노드 {node_id}는 비어있음")
 
     if not output_video_path:
         logger.error("출력 비디오를 찾을 수 없습니다. 모든 노드가 비어있습니다.")
