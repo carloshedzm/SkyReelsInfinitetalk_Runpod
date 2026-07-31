@@ -12,6 +12,11 @@ import subprocess
 import librosa
 import shutil
 
+# Guarda el error real que lanza ComfyUI para devolverlo al llamante.
+# Sin esto solo se recibe 'no se encuentra el video' y la causa
+# (errores de CUDA, OOM) queda enterrada en los logs del contenedor.
+LAST_EXECUTION_ERROR = ""
+
 # 로깅 설정
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -186,6 +191,21 @@ def get_videos(ws, prompt, input_type="image", person_count="single"):
     history = get_history(prompt_id)[prompt_id]
     logger.info(f"출력 노드 수: {len(history['outputs'])}")
 
+    # Captura la excepcion de ComfyUI, si la hubo.
+    global LAST_EXECUTION_ERROR
+    LAST_EXECUTION_ERROR = ""
+    try:
+        for _m in history.get("status", {}).get("messages", []):
+            if _m and _m[0] == "execution_error" and len(_m) > 1:
+                _ex = _m[1] or {}
+                LAST_EXECUTION_ERROR = (
+                    f"node {_ex.get('node_id')} {_ex.get('node_type')}: "
+                    f"{str(_ex.get('exception_message', ''))[:600]}"
+                )
+                logger.error(f"ComfyUI execution_error: {LAST_EXECUTION_ERROR}")
+    except Exception as _e:
+        logger.warning(f"No se pudo leer execution_error: {_e}")
+
     for node_id in history["outputs"]:
         node_output = history["outputs"][node_id]
         videos_output = []
@@ -276,7 +296,7 @@ def calculate_max_frames_from_audio(wav_path, wav_path_2=None, fps=25):
     return max_frames
 
 
-def handler(job):
+def _handler_impl(job):
     job_input = job.get("input", {})
 
     # job_input을 로깅할 때 base64 데이터는 truncate해서 출력
@@ -469,6 +489,24 @@ def handler(job):
 
     prompt["270"]["inputs"]["value"] = max_frame
 
+    # Base de Wan seleccionable: 480P (por defecto) o 720P.
+    # Ambas son Wan2.1 I2V 14B con la misma arquitectura; solo cambia la
+    # resolucion de entrenamiento. El adaptador de InfiniteTalk (nodo 120)
+    # es el mismo para las dos, por eso basta con cambiar el nodo 122.
+    BASES = {
+        "480p": "Wan2_1-I2V-14B-480P_fp8_e4m3fn.safetensors",
+        "720p": "Wan2_1-I2V-14B-720P_fp8_e4m3fn.safetensors",
+    }
+    base = str(job_input.get("base_model", "480p")).lower()
+    if base not in BASES:
+        logger.warning(f"base_model '{base}' no reconocido; se usa 480p")
+        base = "480p"
+    if "122" in prompt:
+        prompt["122"]["inputs"]["model"] = BASES[base]
+        logger.info(f"🎯 Base de Wan seleccionada: {base} -> {BASES[base]}")
+    else:
+        logger.warning("No existe el nodo 122; no se pudo elegir la base")
+
     # 다중 인물용 두 번째 오디오 설정
     if person_count == "multi":
         # 워크플로우 타입에 따라 두 번째 오디오 노드 설정
@@ -538,7 +576,8 @@ def handler(job):
 
     if not output_video_path:
         logger.error("출력 비디오를 찾을 수 없습니다. 모든 노드가 비어있습니다.")
-        return {"error": "비디오를 찾을 수 없습니다."}
+        detalle = f" | {LAST_EXECUTION_ERROR}" if LAST_EXECUTION_ERROR else ""
+        return {"error": "비디오를 찾을 수 없습니다." + detalle}
 
     # 비디오 파일 존재 여부 확인
     if not os.path.exists(output_video_path):
@@ -609,6 +648,25 @@ def handler(job):
         except Exception as e:
             logger.error(f"❌ Base64 인코딩 실패: {e}")
             return {"error": f"Base64 인코딩 실패: {e}"}
+
+
+
+def handler(job):
+    """Pide a RunPod descartar el worker cuando el trabajo falla.
+
+    Un worker averiado se queda caliente en el pool y hace fallar tambien
+    los siguientes trabajos. Con refresh_worker RunPod lo destruye.
+    """
+    try:
+        resultado = _handler_impl(job)
+    except Exception as e:
+        logger.error(f"handler lanzo excepcion — se pide worker nuevo: {e}")
+        return {"error": str(e), "refresh_worker": True}
+
+    if isinstance(resultado, dict) and "error" in resultado:
+        logger.error("handler devolvio error — se pide worker nuevo")
+        resultado["refresh_worker"] = True
+    return resultado
 
 
 runpod.serverless.start({"handler": handler})
