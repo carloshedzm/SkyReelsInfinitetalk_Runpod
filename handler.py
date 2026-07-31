@@ -260,7 +260,7 @@ def calculate_max_frames_from_audio(wav_path, fps=25):
     return max_frames
 
 
-def handler(job):
+def _handler_impl(job):
     job_input = job.get("input", {})
 
     # job_input을 로깅할 때 base64 데이터는 truncate해서 출력
@@ -567,6 +567,28 @@ def handler(job):
         except Exception as e:
             logger.error(f"❌ Base64 인코딩 실패: {e}")
             return {"error": f"Base64 인코딩 실패: {e}"}
+
+
+def handler(job):
+    """Envoltorio que pide a RunPod descartar el worker cuando el trabajo falla.
+
+    Sin esto, un worker averiado (por ejemplo, uno con una GPU incompatible con
+    los kernels de la imagen) se queda caliente en el pool y hace fallar tambien
+    los siguientes trabajos, uno tras otro. Con `refresh_worker` RunPod lo
+    destruye al terminar y levanta uno nuevo, posiblemente en otro host.
+
+    Tomado de github.com/damaaaa/Infinitetalk_Runpod_hub (rama runpod-fix).
+    """
+    try:
+        resultado = _handler_impl(job)
+    except Exception as e:
+        logger.error(f"handler lanzo excepcion — se pide worker nuevo: {e}")
+        return {"error": str(e), "refresh_worker": True}
+
+    if isinstance(resultado, dict) and "error" in resultado:
+        logger.error("handler devolvio error — se pide worker nuevo")
+        resultado["refresh_worker"] = True
+    return resultado
 
 
 runpod.serverless.start({"handler": handler})
