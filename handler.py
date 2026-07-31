@@ -12,6 +12,11 @@ import subprocess
 import librosa
 import shutil
 
+# ComfyUI 내부에서 발생한 실제 예외를 호출자에게 전달하기 위한 전역 변수.
+# 이것이 없으면 워커는 "비디오를 찾을 수 없습니다"만 반환하고, CUDA 오류나
+# OOM 같은 진짜 원인은 컨테이너 로그에만 남는다.
+LAST_EXECUTION_ERROR = ""
+
 # 로깅 설정
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -171,6 +176,22 @@ def get_videos(ws, prompt):
     logger.info(f"히스토리 조회 중: prompt_id={prompt_id}")
     history = get_history(prompt_id)[prompt_id]
     logger.info(f"출력 노드 수: {len(history['outputs'])}")
+
+    # ComfyUI가 실행 중 던진 예외를 붙잡아 둔다. 이렇게 해야 CUDA 오류나 OOM
+    # 같은 진짜 원인이 API 응답까지 전달되고, 컨테이너 로그를 뒤지지 않아도 된다.
+    global LAST_EXECUTION_ERROR
+    LAST_EXECUTION_ERROR = ""
+    try:
+        for m in history.get("status", {}).get("messages", []):
+            if m and m[0] == "execution_error" and len(m) > 1:
+                ex = m[1] or {}
+                LAST_EXECUTION_ERROR = (
+                    f"node {ex.get('node_id')} {ex.get('node_type')}: "
+                    f"{str(ex.get('exception_message', ''))[:600]}"
+                )
+                logger.error(f"ComfyUI execution_error: {LAST_EXECUTION_ERROR}")
+    except Exception as _e:
+        logger.warning(f"execution_error 파싱 실패: {_e}")
 
     for node_id in history["outputs"]:
         node_output = history["outputs"][node_id]
@@ -421,20 +442,23 @@ def handler(job):
     for node_id, paths in videos.items():
         logger.info(f"노드 {node_id} 후보 파일 {len(paths)}개: {paths}")
 
-    # 1순위: 오디오가 합쳐진 파일.
+    # 1순위: 오디오가 합쳐진 파일 (ramrkrpc 포크의 접근 방식).
     # VHS_VideoCombine은 audio 입력이 연결되어 있으면 ffmpeg로 "-audio.mp4"를
     # 따로 만든다. 이 워크플로우에는 출력 노드가 둘(131=오디오 있음,
     # 328=오디오 없음) 있어서, 먼저 발견되는 것을 쓰면 무음 영상이 나온다.
-    for node_id, paths in videos.items():
-        for path in paths:
-            if path and path.endswith("-audio.mp4"):
-                output_video_path = path
-                logger.info(
-                    f"✅ 오디오 포함 비디오 선택: 노드 {node_id} -> {output_video_path}"
-                )
-                break
-        if output_video_path:
-            break
+    # 실제로 존재하는 파일만 후보로 삼고, 동률이면 큰 파일을 고른다.
+    candidatos = [
+        p
+        for paths in videos.values()
+        for p in (paths or [])
+        if p and os.path.exists(p)
+    ]
+    logger.info(f"출력 후보 {len(candidatos)}개: {candidatos}")
+
+    con_audio = [p for p in candidatos if p.endswith("-audio.mp4")]
+    if con_audio:
+        output_video_path = max(con_audio, key=os.path.getsize)
+        logger.info(f"✅ 오디오 포함 비디오 선택: {output_video_path}")
 
     # 2순위: 파일명 규칙이 달라졌을 때를 대비해, 워크플로우에서 audio 입력이
     # 연결된 출력 노드를 직접 찾는다. 이 워크플로우에서는 131번이 해당한다.
@@ -446,8 +470,9 @@ def handler(job):
         ]
         logger.info(f"audio 입력이 연결된 노드: {nodos_con_audio}")
         for node_id in nodos_con_audio:
-            if videos.get(node_id):
-                output_video_path = videos[node_id][-1]
+            existentes = [p for p in (videos.get(node_id) or []) if os.path.exists(p)]
+            if existentes:
+                output_video_path = max(existentes, key=os.path.getsize)
                 logger.info(
                     f"✅ audio 연결 노드에서 선택: {node_id} -> {output_video_path}"
                 )
@@ -468,7 +493,10 @@ def handler(job):
 
     if not output_video_path:
         logger.error("출력 비디오를 찾을 수 없습니다. 모든 노드가 비어있습니다.")
-        return {"error": "비디오를 찾을 수 없습니다."}
+        # ComfyUI가 던진 진짜 예외를 함께 반환한다. 이게 없으면 호출자는
+        # "비디오를 찾을 수 없습니다"만 보고 원인을 추측해야 한다.
+        detalle = f" | {LAST_EXECUTION_ERROR}" if LAST_EXECUTION_ERROR else ""
+        return {"error": "비디오를 찾을 수 없습니다." + detalle}
 
     # 비디오 파일 존재 여부 확인
     if not os.path.exists(output_video_path):
