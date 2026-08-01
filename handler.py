@@ -520,6 +520,39 @@ def _handler_impl(job):
     else:
         logger.warning("No existe el nodo 122; no se pudo elegir la base")
 
+    # ── Ajustes de muestreo, configurables por peticion ────────────────
+    #
+    # El workflow viene con steps=6, cfg=1.0 y el LoRA lightx2v de
+    # destilacion a fuerza 1.0. Esa combinacion genera rapido pero SUPRIME
+    # el movimiento del cuerpo: la cara se anima y el resto queda congelado.
+    #
+    # La practica documentada para recuperar movimiento es bajar la fuerza
+    # del LoRA (0.6-0.8) y compensar con cfg (2-3.5) y mas pasos (8-10).
+    # Sin exponerlos, cada prueba exigia reconstruir la imagen entera.
+    AJUSTES_SAMPLER = {
+        "steps": ("steps", int),
+        "cfg": ("cfg", float),
+        "shift": ("shift", float),
+        "seed": ("seed", int),
+        "scheduler": ("scheduler", str),
+    }
+    for clave, (campo, tipo) in AJUSTES_SAMPLER.items():
+        if clave in job_input and "128" in prompt:
+            try:
+                valor = tipo(job_input[clave])
+                prompt["128"]["inputs"][campo] = valor
+                logger.info(f"🎛️ sampler {campo} = {valor}")
+            except (TypeError, ValueError) as e:
+                logger.warning(f"Valor invalido para {clave}: {e}")
+
+    if "lora_strength" in job_input and "138" in prompt:
+        try:
+            fuerza = float(job_input["lora_strength"])
+            prompt["138"]["inputs"]["strength"] = fuerza
+            logger.info(f"🎛️ LoRA lightx2v strength = {fuerza}")
+        except (TypeError, ValueError) as e:
+            logger.warning(f"Valor invalido para lora_strength: {e}")
+
     # 다중 인물용 두 번째 오디오 설정
     if person_count == "multi":
         # 워크플로우 타입에 따라 두 번째 오디오 노드 설정
