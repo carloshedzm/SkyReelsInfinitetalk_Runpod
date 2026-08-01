@@ -144,9 +144,18 @@ def queue_prompt(prompt, input_type="image", person_count="single"):
         logger.info(f"프롬프트 전송 성공: {result}")
         return result
     except urllib.error.HTTPError as e:
+        # ComfyUI explica en el cuerpo POR QUE rechaza el workflow (nodo y
+        # motivo). Relanzar el HTTPError pelado deja al llamante con un
+        # "HTTP Error 400: Bad Request" inutil y el detalle enterrado en los
+        # logs del contenedor. Lo adjuntamos a la excepcion.
+        cuerpo = ""
+        try:
+            cuerpo = e.read().decode("utf-8")
+        except Exception:
+            pass
         logger.error(f"HTTP 에러 발생: {e.code} - {e.reason}")
-        logger.error(f"응답 내용: {e.read().decode('utf-8')}")
-        raise
+        logger.error(f"응답 내용: {cuerpo}")
+        raise Exception(f"ComfyUI /prompt {e.code}: {cuerpo[:800]}")
     except Exception as e:
         logger.error(f"프롬프트 전송 중 오류: {e}")
         raise
