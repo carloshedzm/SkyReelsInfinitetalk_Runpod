@@ -56,6 +56,13 @@ RUN cd /ComfyUI/custom_nodes && \
 # 30 minutos que impone RunPod. Lanzandolas a la vez, el tiempo total lo
 # marca el archivo mas grande en lugar de la suma. Ademas queda una sola
 # capa, lo que reduce tambien el tiempo de exportacion.
+# Esta imagen lleva SOLO la base de 720P.
+#
+# Con las dos bases (480P + 720P) son 45.8 GB y el build supera los 30
+# minutos que da RunPod: cada base va en su propia capa para que la
+# exportacion sea rapida, pero eso obliga a descargarlas en serie.
+# Como el endpoint de 480p ya existe aparte, aqui sobra esa base.
+#
 # Descarga de modelos: paralelo DENTRO de cada bloque, varias capas.
 #
 # Con las nueve en un unico RUN la descarga es rapida pero la capa
@@ -65,8 +72,6 @@ RUN cd /ComfyUI/custom_nodes && \
 #
 # Repartiendo en varias capas se consiguen las dos cosas: cada base de
 # 15.8 GB va en la suya y el resto agrupado, con paralelismo interno.
-RUN set -e; \
-    wget -q "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/Wan2_1-I2V-14B-480P_fp8_e4m3fn.safetensors" -O "/ComfyUI/models/diffusion_models/Wan2_1-I2V-14B-480P_fp8_e4m3fn.safetensors"
 
 RUN set -e; \
     wget -q "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/Wan2_1-I2V-14B-720P_fp8_e4m3fn.safetensors" -O "/ComfyUI/models/diffusion_models/Wan2_1-I2V-14B-720P_fp8_e4m3fn.safetensors"

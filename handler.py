@@ -493,14 +493,18 @@ def _handler_impl(job):
     # Ambas son Wan2.1 I2V 14B con la misma arquitectura; solo cambia la
     # resolucion de entrenamiento. El adaptador de InfiniteTalk (nodo 120)
     # es el mismo para las dos, por eso basta con cambiar el nodo 122.
+    # OJO: esta imagen solo incluye la base de 720P. Meter tambien la de 480P
+    # sumaba 45.8 GB y el build superaba el limite de 30 minutos de RunPod.
+    # Para 480p existe un endpoint aparte con la imagen original.
     BASES = {
-        "480p": "Wan2_1-I2V-14B-480P_fp8_e4m3fn.safetensors",
         "720p": "Wan2_1-I2V-14B-720P_fp8_e4m3fn.safetensors",
     }
-    base = str(job_input.get("base_model", "480p")).lower()
+    base = str(job_input.get("base_model", "720p")).lower()
     if base not in BASES:
-        logger.warning(f"base_model '{base}' no reconocido; se usa 480p")
-        base = "480p"
+        logger.warning(
+            f"base_model '{base}' no esta en esta imagen (solo hay 720p); se usa 720p"
+        )
+        base = "720p"
     if "122" in prompt:
         prompt["122"]["inputs"]["model"] = BASES[base]
         logger.info(f"🎯 Base de Wan seleccionada: {base} -> {BASES[base]}")
