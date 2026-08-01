@@ -11,31 +11,46 @@ WORKDIR /
 
 RUN git clone https://github.com/comfyanonymous/ComfyUI.git && \
     cd /ComfyUI && \
-    git checkout "$(git rev-list -1 --before='2026-01-29' HEAD)" 2>/dev/null || echo skip-pin && \
+    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
+    test -n "$SHA" && \
+    git checkout "$SHA" && \
+    git log -1 --format='PIN %h %ad' --date=short && \
     pip install -r requirements.txt
 
 RUN cd /ComfyUI/custom_nodes && \
     git clone https://github.com/Comfy-Org/ComfyUI-Manager.git && \
     cd ComfyUI-Manager && \
-    git checkout "$(git rev-list -1 --before='2026-01-29' HEAD)" 2>/dev/null || echo skip-pin && \
+    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
+    test -n "$SHA" && \
+    git checkout "$SHA" && \
+    git log -1 --format='PIN %h %ad' --date=short && \
     pip install -r requirements.txt
 
 RUN cd /ComfyUI/custom_nodes && \
     git clone https://github.com/city96/ComfyUI-GGUF && \
     cd ComfyUI-GGUF && \
-    git checkout "$(git rev-list -1 --before='2026-01-29' HEAD)" 2>/dev/null || echo skip-pin && \
+    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
+    test -n "$SHA" && \
+    git checkout "$SHA" && \
+    git log -1 --format='PIN %h %ad' --date=short && \
     pip install -r requirements.txt
 
 RUN cd /ComfyUI/custom_nodes && \
     git clone https://github.com/kijai/ComfyUI-KJNodes && \
     cd ComfyUI-KJNodes && \
-    git checkout "$(git rev-list -1 --before='2026-01-29' HEAD)" 2>/dev/null || echo skip-pin && \
+    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
+    test -n "$SHA" && \
+    git checkout "$SHA" && \
+    git log -1 --format='PIN %h %ad' --date=short && \
     pip install -r requirements.txt
 
 RUN cd /ComfyUI/custom_nodes && \
     git clone https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite && \
     cd ComfyUI-VideoHelperSuite && \
-    git checkout "$(git rev-list -1 --before='2026-01-29' HEAD)" 2>/dev/null || echo skip-pin && \
+    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
+    test -n "$SHA" && \
+    git checkout "$SHA" && \
+    git log -1 --format='PIN %h %ad' --date=short && \
     pip install -r requirements.txt
     
 RUN cd /ComfyUI/custom_nodes && \
@@ -44,13 +59,19 @@ RUN cd /ComfyUI/custom_nodes && \
 RUN cd /ComfyUI/custom_nodes && \
     git clone https://github.com/kijai/ComfyUI-MelBandRoFormer && \
     cd ComfyUI-MelBandRoFormer && \
-    git checkout "$(git rev-list -1 --before='2026-01-29' HEAD)" 2>/dev/null || echo skip-pin && \
+    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
+    test -n "$SHA" && \
+    git checkout "$SHA" && \
+    git log -1 --format='PIN %h %ad' --date=short && \
     pip install -r requirements.txt
 
 RUN cd /ComfyUI/custom_nodes && \
     git clone https://github.com/kijai/ComfyUI-WanVideoWrapper && \
     cd ComfyUI-WanVideoWrapper && \
-    git checkout "$(git rev-list -1 --before='2026-01-29' HEAD)" 2>/dev/null || echo skip-pin && \
+    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
+    test -n "$SHA" && \
+    git checkout "$SHA" && \
+    git log -1 --format='PIN %h %ad' --date=short && \
     pip install -r requirements.txt
 
 
