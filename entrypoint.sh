@@ -3,6 +3,16 @@
 # Exit immediately if a command exits with a non-zero status.
 set -e
 
+# Los modelos viven en el Network Volume, no en la imagen. Hay que
+# sincronizarlos ANTES de arrancar ComfyUI: si no, no los encuentra.
+# La primera vez descarga (~133 GB, tarda); despues solo comprueba.
+if [ -x /sync_models.sh ]; then
+    echo "Sincronizando modelos con el Network Volume..."
+    /sync_models.sh
+else
+    echo "AVISO: no se encontro /sync_models.sh; se usan los modelos locales."
+fi
+
 # Start ComfyUI in the background
 echo "Starting ComfyUI in the background..."
 python /ComfyUI/main.py --listen --use-sage-attention &
