@@ -77,6 +77,48 @@ def plantilla_api():
     return json.loads(json.dumps(_API_CACHE))  # copia, para no ensuciar la cache
 
 
+def aspecto_mas_parecido(proporcion):
+    """
+    Elige la opcion de `aspect_ratio` mas cercana a la proporcion dada,
+    leyendo la lista que declara el propio nodo.
+
+    Las opciones vienen etiquetadas como "16:9 (Widescreen)", asi que se
+    extrae el "16:9" y se compara numericamente. Se hace asi, y no con una
+    tabla fija, porque esos textos son de ComfyUI y pueden cambiar: una
+    constante equivocada aqui no daria error, solo un video con la
+    proporcion mal.
+    """
+    try:
+        with urllib.request.urlopen(f"{BASE}/object_info/ResolutionSelector", timeout=60) as r:
+            info = json.load(r)
+    except Exception as e:
+        logger.warning(f"no se pudo leer las opciones de aspecto: {e}")
+        return None
+
+    definicion = info.get("ResolutionSelector") or next(iter(info.values()), {})
+    entrada = (definicion.get("input") or {}).get("required") or {}
+    spec = entrada.get("aspect_ratio")
+    opciones = spec[0] if isinstance(spec, (list, tuple)) and spec else None
+    if not isinstance(opciones, list):
+        return None
+
+    mejor, distancia_mejor = None, None
+    for opcion in opciones:
+        try:
+            w, h = str(opcion).split(" ")[0].split(":")
+            candidata = float(w) / float(h)
+        except (ValueError, ZeroDivisionError):
+            continue
+        # Se compara en logaritmo: si no, 16:9 frente a 9:16 quedan a
+        # distancias muy distintas del cuadrado segun por que lado se mire.
+        import math
+
+        d = abs(math.log(candidata) - math.log(proporcion))
+        if distancia_mejor is None or d < distancia_mejor:
+            mejor, distancia_mejor = opcion, d
+    return mejor
+
+
 def guardar_base64(dato, destino):
     """Guarda base64 en disco. Acepta con y sin prefijo data:."""
     if not dato:
@@ -234,10 +276,21 @@ def _handler_impl(job):
             wf[N_PASOS]["inputs"]["steps"] = int(ji["steps"])
         if "seed" in ji:
             wf[N_SEED]["inputs"]["noise_seed"] = int(ji["seed"])
-        if "aspect" in ji:
-            wf[N_RESOLUCION]["inputs"]["aspect_ratio"] = str(ji["aspect"])
         if "megapixels" in ji:
             wf[N_RESOLUCION]["inputs"]["megapixels"] = float(ji["megapixels"])
+
+        # El aspecto se elige contra la lista real del nodo, no contra una
+        # tabla escrita a mano. Si manana ComfyUI anade o renombra opciones,
+        # esto sigue acertando; una constante en el cliente, no.
+        if ji.get("origen_w") and ji.get("origen_h"):
+            elegido = aspecto_mas_parecido(
+                float(ji["origen_w"]) / float(ji["origen_h"])
+            )
+            if elegido:
+                wf[N_RESOLUCION]["inputs"]["aspect_ratio"] = elegido
+                logger.info(f"aspecto elegido: {elegido}")
+        elif ji.get("aspect"):
+            wf[N_RESOLUCION]["inputs"]["aspect_ratio"] = str(ji["aspect"])
 
         # --- ejecutar -----------------------------------------------------
         ws = websocket.WebSocket()
