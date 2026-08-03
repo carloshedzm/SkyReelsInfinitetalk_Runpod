@@ -74,6 +74,13 @@ RUN set -e; \
     ls -la "$D/diffusion_models" "$D/text_encoders" "$D/vae"
 
 COPY . .
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint_h3.sh
 
-CMD ["/entrypoint.sh"]
+# Comprobacion en tiempo de build: si la plantilla o el conversor no
+# estuvieran donde el handler los busca, el fallo aparecerria en la primera
+# generacion — despues de arrancar un worker y pagar por el.
+RUN test -f /video_minimax_h3_r2v.json && \
+    test -f /ui2api.py && \
+    python -c "import ast; ast.parse(open('/handler_h3.py').read()); print('handler_h3.py OK')"
+
+CMD ["/entrypoint_h3.sh"]
