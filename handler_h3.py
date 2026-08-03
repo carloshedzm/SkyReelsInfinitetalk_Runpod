@@ -327,5 +327,8 @@ def handler(job):
         return {"error": str(e), "refresh_worker": True}
 
 
-if __name__ == "__main__":
-    runpod.serverless.start({"handler": handler})
+# Sin guardar bajo `if __name__ == "__main__"` a proposito: RunPod escanea
+# el repo buscando esta llamada al margen izquierdo, y con el guard no la
+# encuentra — avisa de que el handler no existe. Ademas es como esta en
+# handler.py, asi que tampoco conviene desviarse.
+runpod.serverless.start({"handler": handler})
