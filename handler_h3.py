@@ -208,6 +208,12 @@ def _handler_impl(job):
     entrada = "/ComfyUI/input"
     os.makedirs(entrada, exist_ok=True)
 
+    # Todo lo que este trabajo deje en disco, para borrarlo al terminar.
+    # Un worker caliente atiende trabajos indefinidamente: sin esto, cada
+    # generacion deja su foto, su audio y su video, y el disco se llena
+    # varias generaciones despues. El fallo aparecerria lejos de su causa.
+    basura = []
+
     try:
         wf = plantilla_api()
 
@@ -225,7 +231,7 @@ def _handler_impl(job):
             # nuevas rechazan rutas fuera de ese directorio: es exactamente
             # el fallo que dejaba el endpoint de 720P en HTTP 400.
             nombre = f"ref_{uuid.uuid4().hex[:8]}_{i}.png"
-            guardar_base64(b64, os.path.join(entrada, nombre))
+            basura.append(guardar_base64(b64, os.path.join(entrada, nombre)))
             rutas.append(nombre)
 
         wf[N_IMAGEN_1]["inputs"]["image"] = rutas[0]
@@ -246,6 +252,7 @@ def _handler_impl(job):
         if ji.get("wav_base64"):
             nombre = f"ref_{uuid.uuid4().hex[:8]}.wav"
             ruta = guardar_base64(ji["wav_base64"], os.path.join(entrada, nombre))
+            basura.append(ruta)
             wf[N_AUDIO] = {"class_type": "LoadAudio", "inputs": {"audio": nombre}}
             wf[N_H3]["inputs"]["ref_audios.ref_audio_0"] = [N_AUDIO, 0]
             try:
@@ -306,6 +313,7 @@ def _handler_impl(job):
                 or "ComfyUI termino sin producir video y sin reportar error."
             }
 
+        basura.append(ruta_video)
         with open(ruta_video, "rb") as f:
             return {
                 "video": base64.b64encode(f.read()).decode("utf-8"),
@@ -314,6 +322,16 @@ def _handler_impl(job):
 
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        # El video ya viaja en base64 dentro de la respuesta, asi que la
+        # copia en disco no le sirve a nadie. Se borra despues de leerla,
+        # no antes: si la lectura fallara, el error importa mas que el
+        # espacio.
+        for ruta in basura:
+            try:
+                if ruta and os.path.exists(ruta):
+                    os.remove(ruta)
+            except OSError as e:
+                logger.warning(f"no se pudo borrar {ruta}: {e}")
 
 
 def handler(job):
