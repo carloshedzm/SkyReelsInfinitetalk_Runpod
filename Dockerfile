@@ -1,127 +1,86 @@
-# Use specific version of nvidia cuda image
+# MiniMax H3 — endpoint propio, separado del de InfiniteTalk.
+#
+# POR QUE UNA IMAGEN APARTE Y NO UN ANADIDO A LA EXISTENTE
+#
+# La imagen de InfiniteTalk fija ComfyUI y todos sus custom nodes al
+# 2026-01-29. Ese pin no es capricho: las versiones posteriores rechazan las
+# rutas absolutas que el handler le pasa a LoadImage/LoadAudio, y por eso
+# el endpoint de 720P devolvia HTTP 400.
+#
+# H3 exige ComfyUI 0.30.0 (agosto 2026). Las dos exigencias son
+# incompatibles en la misma imagen, asi que va en la suya.
+#
+# LO BUENO: H3 es NATIVO de ComfyUI. No necesita ni un solo custom node,
+# asi que aqui no hay ocho clonaciones de repos como en la otra imagen.
+# Menos superficie para romperse y build mucho mas corto.
+
 FROM wlsdml1114/engui_genai-base_blackwell:1.1 as runtime
 
-# wget 설치 (URL 다운로드를 위해)
 RUN apt-get update && apt-get install -y wget && rm -rf /var/lib/apt/lists/*
-
 RUN pip install -U "huggingface_hub[hf_transfer]"
 RUN pip install runpod websocket-client librosa
 
 WORKDIR /
 
+# Pin al dia en que se publico H3. Reproducible, pero moderno: sin pin,
+# un build futuro traeria una version distinta y no sabriamos por que
+# cambio el resultado.
 RUN git clone https://github.com/comfyanonymous/ComfyUI.git && \
     cd /ComfyUI && \
-    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
+    SHA=$(git rev-list -1 --before='2026-08-04' HEAD) && \
     test -n "$SHA" && \
     git checkout "$SHA" && \
     git log -1 --format='PIN %h %ad' --date=short && \
+    python -c "import tomllib,sys; v=tomllib.load(open('pyproject.toml','rb'))['project']['version']; print('ComfyUI', v); sys.exit(0 if tuple(map(int,v.split('.')))>=(0,30,0) else 1)" && \
     pip install -r requirements.txt
 
-RUN cd /ComfyUI/custom_nodes && \
-    git clone https://github.com/Comfy-Org/ComfyUI-Manager.git && \
-    cd ComfyUI-Manager && \
-    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
-    test -n "$SHA" && \
-    git checkout "$SHA" && \
-    git log -1 --format='PIN %h %ad' --date=short && \
-    pip install -r requirements.txt
-
-RUN cd /ComfyUI/custom_nodes && \
-    git clone https://github.com/city96/ComfyUI-GGUF && \
-    cd ComfyUI-GGUF && \
-    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
-    test -n "$SHA" && \
-    git checkout "$SHA" && \
-    git log -1 --format='PIN %h %ad' --date=short && \
-    pip install -r requirements.txt
-
-RUN cd /ComfyUI/custom_nodes && \
-    git clone https://github.com/kijai/ComfyUI-KJNodes && \
-    cd ComfyUI-KJNodes && \
-    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
-    test -n "$SHA" && \
-    git checkout "$SHA" && \
-    git log -1 --format='PIN %h %ad' --date=short && \
-    pip install -r requirements.txt
-
-RUN cd /ComfyUI/custom_nodes && \
-    git clone https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite && \
-    cd ComfyUI-VideoHelperSuite && \
-    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
-    test -n "$SHA" && \
-    git checkout "$SHA" && \
-    git log -1 --format='PIN %h %ad' --date=short && \
-    pip install -r requirements.txt
-    
-RUN cd /ComfyUI/custom_nodes && \
-    git clone https://github.com/orssorbit/ComfyUI-wanBlockswap
-
-RUN cd /ComfyUI/custom_nodes && \
-    git clone https://github.com/kijai/ComfyUI-MelBandRoFormer && \
-    cd ComfyUI-MelBandRoFormer && \
-    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
-    test -n "$SHA" && \
-    git checkout "$SHA" && \
-    git log -1 --format='PIN %h %ad' --date=short && \
-    pip install -r requirements.txt
-
-RUN cd /ComfyUI/custom_nodes && \
-    git clone https://github.com/kijai/ComfyUI-WanVideoWrapper && \
-    cd ComfyUI-WanVideoWrapper && \
-    SHA=$(git rev-list -1 --before='2026-01-29' HEAD) && \
-    test -n "$SHA" && \
-    git checkout "$SHA" && \
-    git log -1 --format='PIN %h %ad' --date=short && \
-    pip install -r requirements.txt
-
-
-# RUN wget -q https://huggingface.co/Kijai/WanVideo_comfy_GGUF/resolve/main/InfiniteTalk/Wan2_1-InfiniteTalk_Single_Q8.gguf -O /ComfyUI/models/diffusion_models/Wan2_1-InfiniteTalk_Single_Q8.gguf
-# RUN wget -q https://huggingface.co/Kijai/WanVideo_comfy_GGUF/resolve/main/InfiniteTalk/Wan2_1-InfiniteTalk_Multi_Q8.gguf -O /ComfyUI/models/diffusion_models/Wan2_1-InfiniteTalk_Multi_Q8.gguf
-# RUN wget -q https://huggingface.co/city96/Wan2.1-I2V-14B-480P-gguf/resolve/main/wan2.1-i2v-14b-480p-Q8_0.gguf -O /ComfyUI/models/diffusion_models/wan2.1-i2v-14b-480p-Q8_0.gguf
-
-# Descarga de modelos en PARALELO.
-# Secuencialmente son ~45 GB en fila india y el build supera el limite de
-# 30 minutos que impone RunPod. Lanzandolas a la vez, el tiempo total lo
-# marca el archivo mas grande en lugar de la suma. Ademas queda una sola
-# capa, lo que reduce tambien el tiempo de exportacion.
-# Esta imagen lleva SOLO la base de 720P.
+# QUE PESOS SE BAJAN
 #
-# Con las dos bases (480P + 720P) son 45.8 GB y el build supera los 30
-# minutos que da RunPod: cada base va en su propia capa para que la
-# exportacion sea rapida, pero eso obliga a descargarlas en serie.
-# Como el endpoint de 480p ya existe aparte, aqui sobra esa base.
+# La plantilla oficial de ComfyUI pide 42.5 GB:
+#   ref2va_pruned_int8_convrot   20.97 GB
+#   qwen3vl_32b ... nvfp4_awq    15.69 GB
+#   video_vae_fp16                5.21 GB
+#   audio_vae_fp32                0.61 GB
 #
-# Descarga de modelos: paralelo DENTRO de cada bloque, varias capas.
+# Pero 42.5 GB no pasan el limite de 30 min de build de RunPod: ya lo
+# comprobamos con la imagen anterior, donde 45 GB en una sola capa
+# tardaban 26 min SOLO en exportarse. Los 30 GB de la version final si
+# cabian.
 #
-# Con las nueve en un unico RUN la descarga es rapida pero la capa
-# resultante (~45 GB) tarda 26 min en exportarse y el build supera el
-# limite de 30 min de RunPod. Con nueve RUN separados pasa lo contrario:
-# export rapido pero descarga secuencial de 25 min.
+# Por eso el modelo de difusion va en INT4 (11.34 GB en vez de 20.97),
+# lo que deja el total en 32.9 GB. El esquema "convrot" es el mismo que
+# usa Comfy-Org en su int8, asi que lo carga el UNETLoader normal.
 #
-# Repartiendo en varias capas se consiguen las dos cosas: cada base de
-# 15.8 GB va en la suya y el resto agrupado, con paralelismo interno.
+# Si el INT4 diera problemas de calidad o no cargara, basta reconstruir
+# con --build-arg MODELO_DIFUSION=... y la URL del int8 oficial.
+ARG MODELO_DIFUSION=minimax_h3_ref2va_pruned_int4_convrot.safetensors
+ARG REPO_DIFUSION=Merserk/MiniMax-H3-INT4-ConvRot
+ARG RUTA_DIFUSION=
 
+# Descarga en paralelo dentro de una sola capa: el tiempo total lo marca
+# el archivo mas grande (15.7 GB) y no la suma de los cuatro.
 RUN set -e; \
-    wget -q "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/Wan2_1-I2V-14B-720P_fp8_e4m3fn.safetensors" -O "/ComfyUI/models/diffusion_models/Wan2_1-I2V-14B-720P_fp8_e4m3fn.safetensors"
-
-RUN set -e; \
-    wget -q "https://huggingface.co/Kijai/WanVideo_comfy_fp8_scaled/resolve/main/InfiniteTalk/Wan2_1-InfiniteTalk-Single_fp8_e4m3fn_scaled_KJ.safetensors" -O "/ComfyUI/models/diffusion_models/Wan2_1-InfiniteTalk-Single_fp8_e4m3fn_scaled_KJ.safetensors" & p1=$!; \
-    wget -q "https://huggingface.co/Kijai/WanVideo_comfy_fp8_scaled/resolve/main/InfiniteTalk/Wan2_1-InfiniteTalk-Multi_fp8_e4m3fn_scaled_KJ.safetensors" -O "/ComfyUI/models/diffusion_models/Wan2_1-InfiniteTalk-Multi_fp8_e4m3fn_scaled_KJ.safetensors" & p2=$!; \
-    wget -q "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/Lightx2v/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors" -O "/ComfyUI/models/loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors" & p3=$!; \
-    wget -q "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/Wan2_1_VAE_bf16.safetensors" -O "/ComfyUI/models/vae/Wan2_1_VAE_bf16.safetensors" & p4=$!; \
-    wget -q "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/umt5-xxl-enc-fp8_e4m3fn.safetensors" -O "/ComfyUI/models/text_encoders/umt5-xxl-enc-fp8_e4m3fn.safetensors" & p5=$!; \
-    wget -q "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/clip_vision/clip_vision_h.safetensors" -O "/ComfyUI/models/clip_vision/clip_vision_h.safetensors" & p6=$!; \
-    wget -q "https://huggingface.co/Kijai/MelBandRoFormer_comfy/resolve/main/MelBandRoformer_fp16.safetensors" -O "/ComfyUI/models/diffusion_models/MelBandRoformer_fp16.safetensors" & p7=$!; \
-    for p in $p1 $p2 $p3 $p4 $p5 $p6 $p7; do wait "$p"; done
-
-
-# Base de 720P: mismo Wan2.1 I2V 14B pero entrenado a esa resolucion.
-# El adaptador de InfiniteTalk (nodo 120) es el mismo para ambas bases,
-# asi que el handler puede elegir una u otra sin cambiar nada mas.
-
-
+    D=/ComfyUI/models; \
+    mkdir -p "$D/diffusion_models" "$D/text_encoders" "$D/vae"; \
+    wget -q "https://huggingface.co/${REPO_DIFUSION}/resolve/main/${RUTA_DIFUSION}${MODELO_DIFUSION}" \
+      -O "$D/diffusion_models/${MODELO_DIFUSION}" & p1=$!; \
+    wget -q "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors" \
+      -O "$D/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors" & p2=$!; \
+    wget -q "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors" \
+      -O "$D/vae/minimax_h3_video_vae_fp16.safetensors" & p3=$!; \
+    wget -q "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors" \
+      -O "$D/vae/minimax_h3_audio_vae_fp32.safetensors" & p4=$!; \
+    for p in $p1 $p2 $p3 $p4; do wait "$p"; done; \
+    ls -la "$D/diffusion_models" "$D/text_encoders" "$D/vae"
 
 COPY . .
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint_h3.sh
 
-CMD ["/entrypoint.sh"]
+# Comprobacion en tiempo de build: si la plantilla o el conversor no
+# estuvieran donde el handler los busca, el fallo aparecerria en la primera
+# generacion — despues de arrancar un worker y pagar por el.
+RUN test -f /video_minimax_h3_r2v.json && \
+    test -f /ui2api.py && \
+    python -c "import ast; ast.parse(open('/handler_h3.py').read()); print('handler_h3.py OK')"
+
+CMD ["/entrypoint_h3.sh"]
