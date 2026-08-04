@@ -1,0 +1,80 @@
+# Construye la imagen de MiniMax H3 y la publica en GHCR.
+#
+# POR QUE NO LA CONSTRUYE RUNPOD
+#
+# Su servicio de build falla en este repositorio antes de interpretar el
+# Dockerfile: clona, crea el directorio de cache y muere sin ejecutar una
+# sola instruccion de Docker. Se comprobo con un Dockerfile de tres lineas
+# basado en alpine, en un endpoint recien creado — fallo igual. No es
+# nuestro contenido.
+#
+# Aqui la imagen se construye y se sube a GHCR, y a RunPod se le da la
+# imagen ya hecha en vez del repositorio. Ademas GitHub Actions no tiene
+# el limite de 30 minutos que nos obligo a sacar los pesos de la imagen.
+
+name: Construir imagen de MiniMax H3
+
+on:
+  push:
+    branches: [feat/minimax-h3]
+    paths:
+      - "Dockerfile"
+      - "entrypoint_h3.sh"
+      - "handler_h3.py"
+      - "ui2api.py"
+      - "video_minimax_h3_r2v.json"
+      - ".github/workflows/build-h3.yml"
+  workflow_dispatch: # para lanzarlo a mano desde la pestana Actions
+
+jobs:
+  construir:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Liberar espacio en el runner
+        # La imagen base son 11.96 GB y el runner viene con solo ~14 GB
+        # libres. Borrando lo que no usamos (Android SDK, .NET, GHC) se
+        # recuperan unos 30 GB. Sin esto el build muere por falta de disco
+        # a mitad, que es un fallo lento y confuso.
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+                      /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          sudo apt-get clean
+          echo "--- despues de limpiar ---"
+          df -h / | tail -1
+
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Entrar en GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construir y publicar
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          # En minusculas a la fuerza: GHCR rechaza mayusculas en el
+          # nombre, y el usuario de GitHub puede llevarlas.
+          tags: ghcr.io/${{ github.repository_owner }}/minimax-h3:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Donde quedo
+        run: |
+          echo "Imagen publicada en:"
+          echo "  ghcr.io/${{ github.repository_owner }}/minimax-h3:latest"
+          echo
+          echo "Recuerda hacerla publica una sola vez, en:"
+          echo "  https://github.com/users/${{ github.repository_owner }}/packages"
+          echo "  -> minimax-h3 -> Package settings -> Change visibility -> Public"
