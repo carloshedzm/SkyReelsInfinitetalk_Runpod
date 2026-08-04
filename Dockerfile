@@ -42,36 +42,25 @@ RUN git clone https://github.com/comfyanonymous/ComfyUI.git && \
 #   video_vae_fp16                5.21 GB
 #   audio_vae_fp32                0.61 GB
 #
-# Pero 42.5 GB no pasan el limite de 30 min de build de RunPod: ya lo
-# comprobamos con la imagen anterior, donde 45 GB en una sola capa
-# tardaban 26 min SOLO en exportarse. Los 30 GB de la version final si
-# cabian.
+# LOS PESOS NO VAN DENTRO DE LA IMAGEN
 #
-# Por eso el modelo de difusion va en INT4 (11.34 GB en vez de 20.97),
-# lo que deja el total en 32.9 GB. El esquema "convrot" es el mismo que
-# usa Comfy-Org en su int8, asi que lo carga el UNETLoader normal.
+# Antes se bajaban aqui, en tiempo de build. Eso metia 32.9 GB en la
+# imagen y el build no llegaba a terminar dentro del limite de 30 minutos
+# que impone RunPod. Es el mismo muro contra el que chocamos cuatro veces
+# con la imagen de InfiniteTalk, donde la unica salida real fue quitar
+# peso en vez de reorganizar capas.
 #
-# Si el INT4 diera problemas de calidad o no cargara, basta reconstruir
-# con --build-arg MODELO_DIFUSION=... y la URL del int8 oficial.
-ARG MODELO_DIFUSION=minimax_h3_ref2va_pruned_int4_convrot.safetensors
-ARG REPO_DIFUSION=Merserk/MiniMax-H3-INT4-ConvRot
-ARG RUTA_DIFUSION=
-
-# Descarga en paralelo dentro de una sola capa: el tiempo total lo marca
-# el archivo mas grande (15.7 GB) y no la suma de los cuatro.
-RUN set -e; \
-    D=/ComfyUI/models; \
-    mkdir -p "$D/diffusion_models" "$D/text_encoders" "$D/vae"; \
-    wget -q "https://huggingface.co/${REPO_DIFUSION}/resolve/main/${RUTA_DIFUSION}${MODELO_DIFUSION}" \
-      -O "$D/diffusion_models/${MODELO_DIFUSION}" & p1=$!; \
-    wget -q "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors" \
-      -O "$D/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors" & p2=$!; \
-    wget -q "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors" \
-      -O "$D/vae/minimax_h3_video_vae_fp16.safetensors" & p3=$!; \
-    wget -q "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors" \
-      -O "$D/vae/minimax_h3_audio_vae_fp32.safetensors" & p4=$!; \
-    for p in $p1 $p2 $p3 $p4; do wait "$p"; done; \
-    ls -la "$D/diffusion_models" "$D/text_encoders" "$D/vae"
+# Ahora los baja `entrypoint_h3.sh` la primera vez que arranca un worker,
+# comprobando antes si ya estan. Consecuencias:
+#
+#   - El build pasa de ~30 min a unos pocos: solo ComfyUI y sus
+#     dependencias. Y si algo falla, se ve en minutos y no en media hora.
+#   - El primer arranque de cada worker tarda mas, porque descarga.
+#     FlashBoot lo amortigua: congela el proceso ya cargado en vez de
+#     matarlo, asi que el segundo arranque se salta la descarga.
+#   - Para quitar tambien esa primera espera habria que montar un network
+#     volume y bajarlos una sola vez. Queda como mejora, no como
+#     requisito.
 
 COPY . .
 RUN chmod +x /entrypoint_h3.sh
